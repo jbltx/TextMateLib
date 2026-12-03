@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(tml VERSION 0.2.3 LANGUAGES CXX)
+project(tml VERSION 0.2.4 LANGUAGES CXX)
 
 include(GenerateExportHeader)
 
