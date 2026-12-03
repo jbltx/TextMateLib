@@ -122,11 +122,6 @@ set(TEXTMATE_SOURCES
     src/syntax_highlighter.cpp
 )
 
-# Add Emscripten bindings for WASM builds
-if(USE_WASM_BUILD)
-    list(APPEND TEXTMATE_SOURCES src/wasm/bindings.cpp)
-endif()
-
 # Header files (for IDE support)
 set(TEXTMATE_HEADERS
     src/types.h
@@ -251,6 +246,8 @@ if(USE_WASM_BUILD)
     # WASM builds dual targets:
     # 1. Static archive library (.a) for Unity 2021.2+ compatibility
     #    Contains WebAssembly Object Files (.o) - preferred over LLVM Bitcode
+    #    Holds the C API only: the embind bindings (src/wasm/bindings.cpp) go to tml-browser,
+    #    so a Unity Web build never pulls in _embind_* imports from this archive.
     add_library(tml STATIC
         ${TEXTMATE_SOURCES}
     )
@@ -277,6 +274,20 @@ cd ${MERGE_TMP_DIR}/onig && ${CMAKE_AR} x $2
 ${CMAKE_AR} rcs $3 ${MERGE_TMP_DIR}/tml/*.o ${MERGE_TMP_DIR}/onig/*.o
 ${CMAKE_RANLIB} $3
 rm -rf ${MERGE_TMP_DIR}
+# Guard: the static archive is the C API only. Embind (JavaScript) bindings belong to the
+# tml-browser target. If an object here references _embind_*/_emval_*, wasm-ld can extract it
+# (for example to resolve the weak __cpp_exception tag) and fail on undefined embind imports.
+# Wasm import names are plain strings, so a byte scan works even where nm is unavailable.
+EMBIND_REFS=\$(grep -a -o -E '_(embind|emval)_[A-Za-z0-9_]+' $3 | sort -u || true)
+if [ -n \"${CMAKE_NM}\" ] && [ -x \"${CMAKE_NM}\" ]; then
+    EMBIND_REFS=\"\$EMBIND_REFS\$(\"${CMAKE_NM}\" -u $3 2>/dev/null | grep -E '_embind_|_emval_' || true)\"
+fi
+if [ -n \"\$EMBIND_REFS\" ]; then
+    echo \"error: $3 references embind/emval symbols; keep src/wasm/*bindings.cpp out of the static library:\" >&2
+    echo \"\$EMBIND_REFS\" >&2
+    rm -f $3
+    exit 1
+fi
 ")
 
     add_custom_command(
@@ -296,6 +307,7 @@ rm -rf ${MERGE_TMP_DIR}
     #    Includes JavaScript bindings and Emscripten runtime
     add_executable(tml-browser
         ${TEXTMATE_SOURCES}
+        src/wasm/bindings.cpp
     )
     set_target_properties(tml-browser PROPERTIES
         OUTPUT_NAME "tml-${WASM_VARIANT}"

@@ -126,6 +126,19 @@ jobs:
         working-directory: packages/tml-cpp
         run: ./scripts/build-wasm-standard.sh
 
+      - name: Check static archive has no embind bindings
+        working-directory: packages/tml-cpp
+        run: |
+          LIB=build/wasm-standard/wasm/libtml-standard.a
+          if emar t "$LIB" | grep -q 'bindings\.cpp\.o'; then
+            echo "::error::$LIB contains bindings.cpp.o; embind belongs to tml-browser only"
+            exit 1
+          fi
+          if emnm -u "$LIB" | grep -E '_embind_|_emval_'; then
+            echo "::error::$LIB references embind/emval symbols; Unity Web builds would fail to link"
+            exit 1
+          fi
+
       - name: Copy WASM to packages/tml-js/wasm
         run: |
           mkdir -p packages/tml-js/wasm
